@@ -1,0 +1,23 @@
+Package: zarr.conventions
+Type: Package
+Title: Generic Conventions for 'Zarr'
+Version: 0.0.0.9000
+Authors@R: 
+    person("Patrick", "Van Laake", , "patrick@vanlaake.net", role = c("aut", "cre", "cph"))
+Description: Implementations of generic 'Zarr' conventions, i.e. conventions
+    that are not specific to a domain of application, for use with the 'zarr'
+    package. The conventions are registered with 'zarr' when this package is
+    loaded. The 'lan' convention carries attribute values in several languages,
+    following the ISO 19115-1 classes 'PT_Locale' and 'PT_FreeText'.
+License: MIT + file LICENSE
+Encoding: UTF-8
+Roxygen: list(markdown = TRUE)
+Depends: 
+    R (>= 4.4)
+Imports: 
+    R6,
+    zarr (>= 1.0.2.9000)
+Suggests: 
+    testthat (>= 3.0.0)
+Config/testthat/edition: 3
+Config/roxygen2/version: 8.1.1
