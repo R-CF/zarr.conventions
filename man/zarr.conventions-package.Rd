@@ -6,7 +6,15 @@
 \alias{zarr.conventions-package}
 \title{zarr.conventions: Generic Conventions for 'Zarr'}
 \description{
-Implementations of generic 'Zarr' conventions, i.e. conventions that are not specific to a domain of application, for use with the 'zarr' package. The conventions are registered with 'zarr' when this package is loaded. The 'lan' convention carries attribute values in several languages, following the ISO 19115-1 classes 'PT_Locale' and 'PT_FreeText'.
+Implementations of generic 'Zarr' conventions, i.e. conventions that are not specific to a domain of application, for use with the 'zarr' package. The conventions are registered with 'zarr' when this package is loaded. The 'lan' convention carries attribute values in several languages, following the ISO 19115-1 classes 'PT_Locale' and 'PT_FreeText'. The 'table' convention stores tabular data as a group of row-aligned column arrays, including categorical, nullable and geometry columns.
+}
+\seealso{
+Useful links:
+\itemize{
+  \item \url{https://github.com/R-CF/zarr.conventions}
+  \item Report bugs at \url{https://github.com/R-CF/zarr.conventions/issues}
+}
+
 }
 \author{
 \strong{Maintainer}: Patrick Van Laake \email{patrick@vanlaake.net} [copyright holder]

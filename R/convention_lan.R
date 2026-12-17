@@ -7,8 +7,8 @@
 #'
 #' ```{r schema, eval = FALSE}
 #' {
-#'   "schema_url": "https://raw.githubusercontent.com/R-CF/zarr_convention_lan/refs/heads/main/schema.json",
-#'   "spec_url": "https://github.com/R-CF/zarr_convention_lan/blob/main/README.md",
+#'   "schema_url": "https://raw.githubusercontent.com/R-CF/zarr_convention_lan/refs/tags/v1.0.0/schema.json",
+#'   "spec_url": "https://github.com/R-CF/zarr_convention_lan/blob/v1.0.0/README.md",
 #'   "uuid": "6df0d0c6-c26e-4580-94e9-7c6adff481a4",
 #'   "name": "lan",
 #'   "description": "Multilingual attribute values based on ISO 19115-1 PT_Locale and PT_FreeText"
@@ -24,6 +24,18 @@
 #'   are written, and a short string such as "FR" for any other locale. The
 #'   identifier of a locale is returned by `add_locale()` and `locale_id()`,
 #'   and `locales()` lists all locales of the node.
+#'
+#'   Attributes with a single string value are translated as a whole. Attributes
+#'   whose value is an array are translated element by element: each string
+#'   element can have its own translations. An element is addressed with its
+#'   1-based index in the path, e.g. "keywords/2", and the whole array with the
+#'   path of the attribute. A vector of length 1 is a single value: give an
+#'   array with one element as a `list` or mark it with `I()`, e.g.
+#'   `list("satellite")` or `I("satellite")`, as `zarr` does when it reads one.
+#'
+#'   An instance created without a node only carries the identity of the
+#'   convention. This package uses such an instance to register the convention
+#'   with the `zarr` package; it has no other use.
 #' @docType class
 #' @export
 #' @examples
@@ -34,6 +46,9 @@
 #' lan$set_attribute("title", "Sea surface temperature")
 #' lan$set_attribute("title", "Température de surface de la mer", fr)
 #' lan$localise_attribute("title", lan$locale_id("fra", "CA"))
+#' lan$set_attribute("keywords", c("sea surface temperature", "satellite"))
+#' lan$set_attribute("keywords", c("température de surface de la mer", NA), fr)
+#' lan$localise_attribute("keywords", fr)
 #' lan$locales()
 zarr_convention_lan <- R6::R6Class('zarr_convention_lan',
   inherit = zarr::zarr_convention,
@@ -92,62 +107,85 @@ zarr_convention_lan <- R6::R6Class('zarr_convention_lan',
       list(parent = seg[-length(seg)], name = seg[length(seg)])
     },
 
-    # Path to the translations of an attribute, or to its translation in
-    # locale `id`
-    free_text_path = function(p, id = NULL) {
-      paste(c(p$parent, 'lan:freeText', p$name, id), collapse = '/')
+    # Is the attribute at the path segments a JSON object, which may have a
+    # lan:freeText member?
+    is_object = function(segs) {
+      x <- if (length(segs)) private$.node$attribute(paste(segs, collapse = '/'))
+           else private$.node$attributes
+      is.list(x) && !is.null(names(x))
     },
 
-    # Is the parent of the attribute a JSON object, which may have a
-    # lan:freeText member? An element of a JSON array cannot be translated.
-    in_object = function(p) {
-      parent <- if (length(p$parent)) private$.node$attribute(paste(p$parent, collapse = '/'))
-                else private$.node$attributes
-      is.list(parent) && !is.null(names(parent))
+    # The lan:freeText member of the JSON object at the path segments, or an
+    # empty list.
+    free_text = function(segs) {
+      private$.node$attribute(paste(c(segs, 'lan:freeText'), collapse = '/')) %||% list()
     },
 
-    # The attributes that have a translation in locale `id`, as split paths.
-    translated = function(id) {
+    # Write the lan:freeText member of the JSON object at the path segments,
+    # without its NULL entries, or delete it when no entries remain.
+    put_free_text = function(segs, ft) {
+      ft <- Filter(Negate(is.null), ft)
+      path <- paste(c(segs, 'lan:freeText'), collapse = '/')
+      if (length(ft)) private$.node$set_attribute(path, ft)
+      else private$.node$delete_attribute(path)
+    },
+
+    # Replace the translations of attribute `name` of the JSON object at the
+    # path segments; NULL removes them.
+    put_entry = function(segs, name, entry) {
+      ft <- private$free_text(segs)
+      ft[[name]] <- entry
+      private$put_free_text(segs, ft)
+    },
+
+    # Locate the attribute at `path`: the path segments of the JSON object
+    # that contains the attribute, the name of the attribute and, for an
+    # element of an array-valued attribute, the index of the element. NULL
+    # when the path cannot have translations.
+    locate = function(path) {
+      p <- private$split_path(path)
+      if (private$is_object(p$parent))
+        return(list(parent = p$parent, name = p$name, elem = NULL))
+      n <- length(p$parent)
+      i <- suppressWarnings(as.integer(p$name))
+      if (n && !is.na(i) && i >= 1L && private$is_object(p$parent[-n])) {
+        t <- list(parent = p$parent[-n], name = p$parent[n], elem = i)
+        if (.lan_is_array(private$.node$attribute(paste(p$parent, collapse = '/'))))
+          return(t)
+      }
+      NULL
+    },
+
+    # The path segments of all JSON objects in the attributes that have a
+    # lan:freeText member.
+    free_text_objects = function() {
       out <- list()
       walk <- function(x, segs) {
         if (!is.list(x)) return()
         if (is.null(names(x))) {
           for (i in seq_along(x)) walk(x[[i]], c(segs, i))
         } else {
-          for (nm in names(x[['lan:freeText']]))
-            if (!is.null(x[['lan:freeText']][[nm]][[id]]))
-              out[[length(out) + 1L]] <<- list(parent = segs, name = nm)
+          if (!is.null(x[['lan:freeText']])) out[[length(out) + 1L]] <<- segs
           for (nm in setdiff(names(x), 'lan:freeText')) walk(x[[nm]], c(segs, nm))
         }
       }
       walk(private$.node$attributes, character(0))
       out
-    },
-
-    # Delete translations of an attribute, in locale `id` or all of them, and
-    # remove the lan:freeText member of the parent object when it is empty.
-    delete_translations = function(p, id = NULL) {
-      node <- private$.node
-      node$delete_attribute(private$free_text_path(p, id))
-      ft_path <- paste(c(p$parent, 'lan:freeText'), collapse = '/')
-      if (!length(node$attribute(private$free_text_path(p))))
-        node$delete_attribute(private$free_text_path(p))
-      if (!length(node$attribute(ft_path)))
-        node$delete_attribute(ft_path)
     }
   ),
   public = list(
     #' @description Create a new instance of a "lan" convention agent.
     #' @details An error is thrown when `node` is not a Zarr group or array.
     #' @param node A Zarr group or array whose attributes are read and written.
-    #'   Without a node, the instance only provides the identity of the
-    #'   convention.
+    #'   Omit only to create the instance that registers the convention with
+    #'   `zarr`: without a node, the methods for locales and attributes throw
+    #'   an error.
     #' @return A new instance of a "lan" convention agent.
     initialize = function(node = NULL) {
       super$initialize(name   = 'lan',
-                       schema = 'https://raw.githubusercontent.com/R-CF/zarr_convention_lan/refs/heads/main/schema.json',
+                       schema = 'https://raw.githubusercontent.com/R-CF/zarr_convention_lan/refs/tags/v1.0.0/schema.json',
                        uuid   = '6df0d0c6-c26e-4580-94e9-7c6adff481a4')
-      private$.spec <- 'https://github.com/R-CF/zarr_convention_lan/blob/main/README.md'
+      private$.spec <- 'https://github.com/R-CF/zarr_convention_lan/blob/v1.0.0/README.md'
       private$.description <- 'Multilingual attribute values based on ISO 19115-1 PT_Locale and PT_FreeText'
 
       if (!is.null(node)) {
@@ -264,8 +302,8 @@ zarr_convention_lan <- R6::R6Class('zarr_convention_lan',
       private$need_node()
       if (private$check_id(id))
         stop('The default locale cannot be removed', call. = FALSE)
-      for (p in private$translated(id))
-        private$delete_translations(p, id)
+      for (segs in private$free_text_objects())
+        private$put_free_text(segs, lapply(private$free_text(segs), .lan_drop, id = id))
       node <- private$.node
       other <- Filter(function(l) l$id != id, node$attribute('lan:otherLocale'))
       if (length(other)) node$set_attribute('lan:otherLocale', other)
@@ -275,92 +313,172 @@ zarr_convention_lan <- R6::R6Class('zarr_convention_lan',
 
     #' @description Retrieve the value of an attribute of the node in a
     #'   locale.
-    #' @details The translation of the attribute is taken from the object that
-    #'   contains the attribute. The ordinary attribute value is returned for
-    #'   the default locale, when the attribute has no translation in the
-    #'   locale, or when its value is not a single string.
+    #' @details The translations of the attribute are taken from the object
+    #'   that contains the attribute. For an attribute with a single string
+    #'   value, its translation is returned. For an array-valued attribute, the
+    #'   array is returned with each string element that has a translation
+    #'   replaced by it; an element of the array can also be retrieved by
+    #'   itself. The ordinary attribute value is returned for the default
+    #'   locale, and for any attribute or element that has no translation in
+    #'   the locale or that is not a string.
     #'
     #'   An error is thrown when the instance has no node, when `path` is not a
     #'   character string naming an attribute, or refers to the properties of a
     #'   convention, or when `id` is not a locale identifier of the node.
     #' @param path The path of the attribute, using "/" as separator for nested
-    #'   attributes, as in the `attribute()` method of the node.
+    #'   attributes and 1-based indices for elements of arrays, as in the
+    #'   `attribute()` method of the node.
     #' @param id The identifier of the locale. Default is `""`, the default
     #'   locale.
     #' @return The attribute value, or `NULL` if the attribute does not exist.
     localise_attribute = function(path, id = '') {
       private$need_node()
-      p <- private$split_path(path)
+      t <- private$locate(path)
       value <- private$.node$attribute(path)
-      if (private$check_id(id)) return(value)
-      if (!is.character(value) || length(value) != 1L) return(value)
-      private$.node$attribute(private$free_text_path(p, id)) %||% value
+      if (private$check_id(id) || is.null(t)) return(value)
+      entry <- private$free_text(t$parent)[[t$name]]
+      if (is.null(t$elem)) return(.lan_localise(value, entry, id))
+      if (.lan_is_string(value)) .lan_at(entry, t$elem)[[id]] %||% value else value
     },
 
     #' @description Write the value of an attribute of the node in a locale.
-    #' @details In the default locale, the attribute value is written as an
-    #'   ordinary attribute. In another locale, the value is written as a
-    #'   translation of the attribute, which must already have a string value
-    #'   in the default locale. Only attributes that are members of a JSON
-    #'   object can be translated, not elements of a JSON array.
+    #' @details In the default locale, the value is written as an ordinary
+    #'   attribute value. In another locale, the value is written as a
+    #'   translation:
+    #'
+    #'   * For an attribute with a single string value, `value` is a single
+    #'   non-empty string.
+    #'   * For an array-valued attribute, `value` is a vector or list of the
+    #'   same length as the array, with a non-empty string for each element
+    #'   that is translated and `NA` (or `NULL` in a list) for each element that
+    #'   is not. Existing translations in the locale of elements given as `NA`
+    #'   are removed. Only string elements can be translated.
+    #'   * For an element of an array-valued attribute, `value` is a single
+    #'   non-empty string.
+    #'
+    #'   The attribute must exist in the default locale before it can be
+    #'   translated, and it must be a member of a JSON object. The translations
+    #'   are not changed when the attribute is written in the default locale,
+    #'   but the new value must still fit them: a single string for an
+    #'   attribute with translations, an array of the same length with strings
+    #'   for the translated elements, or a string for a translated element.
     #'
     #'   An error is thrown when the instance has no node, when `path` is not a
     #'   character string naming an attribute, or refers to the properties of a
-    #'   convention, when `id` is not a locale identifier of the node, when the
-    #'   attribute has translations and `value` is not a single string, or,
-    #'   for a translation, when `value` is not a single non-empty string or
-    #'   when the attribute does not have a single string value in the default
-    #'   locale or is an element of a JSON array.
+    #'   convention, when `id` is not a locale identifier of the node, when a
+    #'   value in the default locale does not fit the translations, or when a
+    #'   translation does not meet the requirements above.
     #' @param path The path of the attribute, using "/" as separator for nested
-    #'   attributes, as in the `set_attribute()` method of the node.
+    #'   attributes and 1-based indices for elements of arrays, as in the
+    #'   `set_attribute()` method of the node.
     #' @param value The value of the attribute.
     #' @param id The identifier of the locale. Default is `""`, the default
     #'   locale.
     #' @return Self, invisibly.
     set_attribute = function(path, value, id = '') {
       private$need_node()
-      p <- private$split_path(path)
+      t <- private$locate(path)
       node <- private$.node
-      single <- is.character(value) && length(value) == 1L && !is.na(value)
 
       if (private$check_id(id)) {
-        if (!single && length(node$attribute(private$free_text_path(p))))
-          stop('An attribute with translations must have a single string value', call. = FALSE)
+        if (!is.null(t)) {
+          entry <- private$free_text(t$parent)[[t$name]]
+          fits <- if (is.null(t$elem)) .lan_fits(value, entry)
+                  else !length(.lan_at(entry, t$elem)) || .lan_is_string(value)
+          if (!fits)
+            stop('The value does not fit the translations of the attribute: delete these first', call. = FALSE)
+        }
         node$set_attribute(path, value)
-      } else {
-        if (!single || !nzchar(value))
-          stop('A translation must be a single non-empty string', call. = FALSE)
-        ordinary <- node$attribute(path)
-        if (!is.character(ordinary) || length(ordinary) != 1L || !private$in_object(p))
-          stop('Only an attribute with a single string value in the default locale, in a JSON object, can be translated', call. = FALSE)
-        node$set_attribute(private$free_text_path(p, id), value)
+        return(invisible(self))
       }
+
+      if (is.null(t))
+        stop('Only attributes that are members of a JSON object, or their elements, can be translated', call. = FALSE)
+      ordinary <- node$attribute(path)
+      entry <- private$free_text(t$parent)[[t$name]]
+      if (!is.null(t$elem)) {
+        if (!.lan_is_string(ordinary))
+          stop('Only string elements of an array can be translated', call. = FALSE)
+        .lan_check_translation(value)
+        array <- node$attribute(paste(c(t$parent, t$name), collapse = '/'))
+        entry <- .lan_set_elem(entry, length(array), t$elem, id, value)
+      } else if (.lan_is_array(ordinary)) {
+        if (!(is.atomic(value) || (is.list(value) && is.null(names(value)))) ||
+            length(value) != length(ordinary))
+          stop('The translation of an array must have the same length as the array', call. = FALSE)
+        for (i in seq_along(ordinary)) {
+          v <- .lan_elem(value, i)
+          if (is.null(v) || (length(v) == 1L && is.na(v))) v <- NULL
+          else {
+            if (!.lan_is_string(.lan_elem(ordinary, i)))
+              stop('Only string elements of an array can be translated', call. = FALSE)
+            .lan_check_translation(v)
+          }
+          entry <- .lan_set_elem(entry, length(ordinary), i, id, v)
+        }
+        if (.lan_empty(entry)) entry <- NULL
+      } else if (.lan_is_string(ordinary)) {
+        .lan_check_translation(value)
+        entry <- entry %||% list()
+        entry[[id]] <- value
+      } else
+        stop('Only an attribute with a string value or an array value can be translated', call. = FALSE)
+
+      private$put_entry(t$parent, t$name, entry)
       invisible(self)
     },
 
     #' @description Delete an attribute of the node, or its translation in a
     #'   locale.
     #' @details In the default locale, the attribute is deleted together with
-    #'   all its translations. In another locale, only the translation in that
-    #'   locale is deleted. Nothing happens when the attribute or the
+    #'   all its translations; an element of an array-valued attribute is
+    #'   deleted together with its translations, and the translations of the
+    #'   other elements are kept. In another locale, only the translation in
+    #'   that locale is deleted: of the attribute, of all elements of an array,
+    #'   or of one element. Nothing happens when the attribute or the
     #'   translation does not exist.
     #'
     #'   An error is thrown when the instance has no node, when `path` is not a
     #'   character string naming an attribute, or refers to the properties of a
     #'   convention, or when `id` is not a locale identifier of the node.
     #' @param path The path of the attribute, using "/" as separator for nested
-    #'   attributes, as in the `delete_attribute()` method of the node.
+    #'   attributes and 1-based indices for elements of arrays, as in the
+    #'   `delete_attribute()` method of the node.
     #' @param id The identifier of the locale. Default is `""`, the default
     #'   locale.
     #' @return Self, invisibly.
     delete_attribute = function(path, id = '') {
       private$need_node()
-      p <- private$split_path(path)
-      if (private$check_id(id)) {
-        if (private$in_object(p)) private$delete_translations(p)
-        private$.node$delete_attribute(path)
-      } else
-        private$delete_translations(p, id)
+      t <- private$locate(path)
+      node <- private$.node
+      default <- private$check_id(id)
+      if (is.null(t)) {
+        if (default) node$delete_attribute(path)
+        return(invisible(self))
+      }
+
+      entry <- private$free_text(t$parent)[[t$name]]
+      if (!default) {
+        entry <- if (is.null(t$elem)) .lan_drop(entry, id)
+                 else if (length(.lan_at(entry, t$elem))) .lan_set_elem(entry, length(entry), t$elem, id, NULL)
+                 else entry
+        if (is.list(entry) && is.null(names(entry)) && .lan_empty(entry)) entry <- NULL
+        private$put_entry(t$parent, t$name, entry)
+      } else if (is.null(t$elem)) {
+        private$put_entry(t$parent, t$name, NULL)
+        node$delete_attribute(path)
+      } else {
+        # Remove the element from its translations too, so that the remaining
+        # translations stay aligned with their elements.
+        array <- node$attribute(paste(c(t$parent, t$name), collapse = '/'))
+        if (t$elem <= length(array)) {
+          if (is.list(entry) && is.null(names(entry)) && length(entry) == length(array)) {
+            entry <- entry[-t$elem]
+            private$put_entry(t$parent, t$name, if (!.lan_empty(entry)) entry)
+          }
+          node$delete_attribute(path)
+        }
+      }
       invisible(self)
     }
   ),
@@ -403,4 +521,95 @@ zarr_convention_lan <- R6::R6Class('zarr_convention_lan',
   if (!is.null(country)) loc$country <- toupper(country)
   if (!is.null(script)) loc$script <- paste0(toupper(substr(script, 1L, 1L)), tolower(substr(script, 2L, 4L)))
   loc
+}
+
+# Is `x` a single string?
+.lan_is_string <- function(x) {
+  is.character(x) && length(x) == 1L && !is.na(x)
+}
+
+# Error unless `value` is a single non-empty string
+.lan_check_translation <- function(value) {
+  if (!.lan_is_string(value) || !nzchar(value))
+    stop('A translation must be a single non-empty string', call. = FALSE)
+}
+
+# Element `i` of an array value, held in a vector or a list
+.lan_elem <- function(x, i) {
+  if (is.list(x)) x[[i]] else x[i]
+}
+
+# Is an attribute value an array? A vector with a single element is an array
+# when it is marked with I(), as zarr does when it reads a JSON array with a
+# single element.
+.lan_is_array <- function(value) {
+  (is.atomic(value) && !is.null(value) && (length(value) != 1L || inherits(value, 'AsIs'))) ||
+    (is.list(value) && is.null(names(value)))
+}
+
+# The locale map of element `i` in the translations of an array, or NULL
+.lan_at <- function(entry, i) {
+  if (is.list(entry) && is.null(names(entry)) && i <= length(entry)) entry[[i]]
+}
+
+# Do the translations of an array have no locale map left?
+.lan_empty <- function(entry) {
+  all(vapply(entry, function(e) !length(e), logical(1L)))
+}
+
+# Set the translation in locale `id` of element `i` of an array with `n`
+# elements, or remove it when `value` is NULL. An empty locale map becomes
+# NULL, i.e. JSON null.
+.lan_set_elem <- function(entry, n, i, id, value) {
+  if (!length(entry)) entry <- vector('list', n)
+  else if (!is.list(entry) || !is.null(names(entry)) || length(entry) != n)
+    stop('The translations of the array do not match its elements', call. = FALSE)
+  m <- entry[[i]]
+  if (!length(m)) m <- list()
+  m[[id]] <- value
+  entry[i] <- list(if (length(m)) m)
+  entry
+}
+
+# Remove locale `id` from the translations of an attribute: a locale map, or
+# an array of locale maps. NULL when no translations remain.
+.lan_drop <- function(entry, id) {
+  if (!is.list(entry) || !length(entry)) return(NULL)
+  if (!is.null(names(entry))) {
+    entry[[id]] <- NULL
+    return(if (length(entry)) entry)
+  }
+  for (i in seq_along(entry)) {
+    m <- entry[[i]]
+    if (length(m)) m[[id]] <- NULL
+    entry[i] <- list(if (length(m)) m)
+  }
+  if (!.lan_empty(entry)) entry
+}
+
+# The value of an attribute in locale `id`, given its translations
+.lan_localise <- function(value, entry, id) {
+  if (!is.list(entry) || !length(entry)) return(value)
+  if (!is.null(names(entry)))
+    return(if (.lan_is_string(value)) entry[[id]] %||% value else value)
+  if (is.null(value) || !is.null(names(value)) || length(value) != length(entry))
+    return(value)
+  for (i in seq_along(value)) {
+    tr <- .lan_at(entry, i)[[id]]
+    if (!is.null(tr) && .lan_is_string(.lan_elem(value, i))) {
+      if (is.list(value)) value[[i]] <- tr else value[i] <- tr
+    }
+  }
+  value
+}
+
+# Does a value in the default locale fit the existing translations of the
+# attribute?
+.lan_fits <- function(value, entry) {
+  if (!is.list(entry) || !length(entry)) return(TRUE)
+  if (!is.null(names(entry))) return(.lan_is_string(value))
+  !is.null(value) && (is.atomic(value) || (is.list(value) && is.null(names(value)))) &&
+    length(value) == length(entry) &&
+    all(vapply(seq_along(entry), function(i)
+      !length(entry[[i]]) || .lan_is_string(.lan_elem(value, i)), logical(1L)))
 }

@@ -11,8 +11,8 @@ several languages, following the classes \code{PT_Locale} and \code{PT_FreeText}
 ISO 19115-1. In particular, the following convention is implemented here:
 
 \if{html}{\out{<div class="sourceCode r">}}\preformatted{\{
-  "schema_url": "https://raw.githubusercontent.com/R-CF/zarr_convention_lan/refs/heads/main/schema.json",
-  "spec_url": "https://github.com/R-CF/zarr_convention_lan/blob/main/README.md",
+  "schema_url": "https://raw.githubusercontent.com/R-CF/zarr_convention_lan/refs/tags/v1.0.0/schema.json",
+  "spec_url": "https://github.com/R-CF/zarr_convention_lan/blob/v1.0.0/README.md",
   "uuid": "6df0d0c6-c26e-4580-94e9-7c6adff481a4",
   "name": "lan",
   "description": "Multilingual attribute values based on ISO 19115-1 PT_Locale and PT_FreeText"
@@ -28,6 +28,18 @@ string \code{""} for the default locale, in which the ordinary attribute values
 are written, and a short string such as "FR" for any other locale. The
 identifier of a locale is returned by \code{add_locale()} and \code{locale_id()},
 and \code{locales()} lists all locales of the node.
+
+Attributes with a single string value are translated as a whole. Attributes
+whose value is an array are translated element by element: each string
+element can have its own translations. An element is addressed with its
+1-based index in the path, e.g. "keywords/2", and the whole array with the
+path of the attribute. A vector of length 1 is a single value: give an
+array with one element as a \code{list} or mark it with \code{I()}, e.g.
+\code{list("satellite")} or \code{I("satellite")}, as \code{zarr} does when it reads one.
+
+An instance created without a node only carries the identity of the
+convention. This package uses such an instance to register the convention
+with the \code{zarr} package; it has no other use.
 }
 \examples{
 node <- zarr::create_zarr()$root
@@ -37,6 +49,9 @@ fr <- lan$add_locale("fra", "CA")           # Another locale, returns "FR"
 lan$set_attribute("title", "Sea surface temperature")
 lan$set_attribute("title", "Température de surface de la mer", fr)
 lan$localise_attribute("title", lan$locale_id("fra", "CA"))
+lan$set_attribute("keywords", c("sea surface temperature", "satellite"))
+lan$set_attribute("keywords", c("température de surface de la mer", NA), fr)
+lan$localise_attribute("keywords", fr)
 lan$locales()
 }
 \section{Super class}{
@@ -85,8 +100,9 @@ read and written, or \code{NULL}.}
     \if{html}{\out{<div class="arguments">}}
     \describe{
       \item{\code{node}}{A Zarr group or array whose attributes are read and written.
-Without a node, the instance only provides the identity of the
-convention.}
+Omit only to create the instance that registers the convention with
+\code{zarr}: without a node, the methods for locales and attributes throw
+an error.}
     }
     \if{html}{\out{</div>}}
   }
@@ -244,17 +260,22 @@ locale.
     \if{html}{\out{<div class="arguments">}}
     \describe{
       \item{\code{path}}{The path of the attribute, using "/" as separator for nested
-attributes, as in the \code{attribute()} method of the node.}
+attributes and 1-based indices for elements of arrays, as in the
+\code{attribute()} method of the node.}
       \item{\code{id}}{The identifier of the locale. Default is \code{""}, the default
 locale.}
     }
     \if{html}{\out{</div>}}
   }
   \subsection{Details}{
-    The translation of the attribute is taken from the object that
-contains the attribute. The ordinary attribute value is returned for
-the default locale, when the attribute has no translation in the
-locale, or when its value is not a single string.
+    The translations of the attribute are taken from the object
+that contains the attribute. For an attribute with a single string
+value, its translation is returned. For an array-valued attribute, the
+array is returned with each string element that has a translation
+replaced by it; an element of the array can also be retrieved by
+itself. The ordinary attribute value is returned for the default
+locale, and for any attribute or element that has no translation in
+the locale or that is not a string.
 
 An error is thrown when the instance has no node, when \code{path} is not a
 character string naming an attribute, or refers to the properties of a
@@ -279,7 +300,8 @@ convention, or when \code{id} is not a locale identifier of the node.
     \if{html}{\out{<div class="arguments">}}
     \describe{
       \item{\code{path}}{The path of the attribute, using "/" as separator for nested
-attributes, as in the \code{set_attribute()} method of the node.}
+attributes and 1-based indices for elements of arrays, as in the
+\code{set_attribute()} method of the node.}
       \item{\code{value}}{The value of the attribute.}
       \item{\code{id}}{The identifier of the locale. Default is \code{""}, the default
 locale.}
@@ -287,19 +309,33 @@ locale.}
     \if{html}{\out{</div>}}
   }
   \subsection{Details}{
-    In the default locale, the attribute value is written as an
-ordinary attribute. In another locale, the value is written as a
-translation of the attribute, which must already have a string value
-in the default locale. Only attributes that are members of a JSON
-object can be translated, not elements of a JSON array.
+    In the default locale, the value is written as an ordinary
+attribute value. In another locale, the value is written as a
+translation:
+\itemize{
+\item For an attribute with a single string value, \code{value} is a single
+non-empty string.
+\item For an array-valued attribute, \code{value} is a vector or list of the
+same length as the array, with a non-empty string for each element
+that is translated and \code{NA} (or \code{NULL} in a list) for each element that
+is not. Existing translations in the locale of elements given as \code{NA}
+are removed. Only string elements can be translated.
+\item For an element of an array-valued attribute, \code{value} is a single
+non-empty string.
+}
+
+The attribute must exist in the default locale before it can be
+translated, and it must be a member of a JSON object. The translations
+are not changed when the attribute is written in the default locale,
+but the new value must still fit them: a single string for an
+attribute with translations, an array of the same length with strings
+for the translated elements, or a string for a translated element.
 
 An error is thrown when the instance has no node, when \code{path} is not a
 character string naming an attribute, or refers to the properties of a
-convention, when \code{id} is not a locale identifier of the node, when the
-attribute has translations and \code{value} is not a single string, or,
-for a translation, when \code{value} is not a single non-empty string or
-when the attribute does not have a single string value in the default
-locale or is an element of a JSON array.
+convention, when \code{id} is not a locale identifier of the node, when a
+value in the default locale does not fit the translations, or when a
+translation does not meet the requirements above.
   }
   \subsection{Returns}{
     Self, invisibly.
@@ -321,7 +357,8 @@ locale.
     \if{html}{\out{<div class="arguments">}}
     \describe{
       \item{\code{path}}{The path of the attribute, using "/" as separator for nested
-attributes, as in the \code{delete_attribute()} method of the node.}
+attributes and 1-based indices for elements of arrays, as in the
+\code{delete_attribute()} method of the node.}
       \item{\code{id}}{The identifier of the locale. Default is \code{""}, the default
 locale.}
     }
@@ -329,8 +366,11 @@ locale.}
   }
   \subsection{Details}{
     In the default locale, the attribute is deleted together with
-all its translations. In another locale, only the translation in that
-locale is deleted. Nothing happens when the attribute or the
+all its translations; an element of an array-valued attribute is
+deleted together with its translations, and the translations of the
+other elements are kept. In another locale, only the translation in
+that locale is deleted: of the attribute, of all elements of an array,
+or of one element. Nothing happens when the attribute or the
 translation does not exist.
 
 An error is thrown when the instance has no node, when \code{path} is not a

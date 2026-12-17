@@ -8,7 +8,9 @@ Description: Implementations of generic 'Zarr' conventions, i.e. conventions
     that are not specific to a domain of application, for use with the 'zarr'
     package. The conventions are registered with 'zarr' when this package is
     loaded. The 'lan' convention carries attribute values in several languages,
-    following the ISO 19115-1 classes 'PT_Locale' and 'PT_FreeText'.
+    following the ISO 19115-1 classes 'PT_Locale' and 'PT_FreeText'. The
+    'table' convention stores tabular data as a group of row-aligned column
+    arrays, including categorical, nullable and geometry columns.
 License: MIT + file LICENSE
 Encoding: UTF-8
 Roxygen: list(markdown = TRUE)
@@ -16,10 +18,15 @@ Depends:
     R (>= 4.4)
 Imports: 
     R6,
+    utils,
     zarr (>= 1.0.2.9000)
-Suggests: 
+Suggests:
+    bit64,
     testthat (>= 3.0.0)
-URL: https://github.com/R-CF/zarr.conventions
+Remotes:
+    R-CF/zarr
+URL: https://github.com/R-CF/zarr.conventions, https://r-cf.github.io/zarr.conventions/
 BugReports: https://github.com/R-CF/zarr.conventions/issues
 Config/testthat/edition: 3
+Config/Needs/website: jsonlite, rmarkdown, sf
 Config/roxygen2/version: 8.1.1

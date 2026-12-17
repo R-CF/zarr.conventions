@@ -294,8 +294,8 @@ test_that("set_attribute() keeps translations when the ordinary value changes", 
 
 test_that("set_attribute() refuses a non-string value for a translated attribute", {
   lan <- lan_node()
-  expect_error(lan$set_attribute("title", 1), "must have a single string value")
-  expect_error(lan$set_attribute("title", c("a", "b")), "must have a single string value")
+  expect_error(lan$set_attribute("title", 1), "does not fit the translations")
+  expect_error(lan$set_attribute("title", c("a", "b")), "does not fit the translations")
   expect_equal(lan$localise_attribute("title"), "Sea surface temperature")
 })
 
@@ -303,13 +303,8 @@ test_that("set_attribute() requires a string in the default locale for a transla
   lan <- lan_node()
   expect_error(lan$set_attribute("summary", "Résumé", "FR"), "can be translated")
   lan$set_attribute("valid_range", c(270, 310))
-  expect_error(lan$set_attribute("valid_range", "x", "FR"), "can be translated")
-})
-
-test_that("set_attribute() refuses translations of array elements", {
-  lan <- lan_node()
-  lan$set_attribute("tags", c("sst", "ocean"))
-  expect_error(lan$set_attribute("tags/1", "tsm", "FR"), "can be translated")
+  expect_error(lan$set_attribute("valid_range", c("a", "b"), "FR"), "Only string elements")
+  expect_error(lan$set_attribute("valid_range/1", "a", "FR"), "Only string elements")
 })
 
 test_that("set_attribute() validates translations", {
@@ -360,4 +355,216 @@ test_that("delete_attribute() validates its arguments", {
   lan <- lan_node()
   expect_error(lan$delete_attribute("lan:freeText"), "properties of a convention")
   expect_error(lan$delete_attribute("title", "DE"), "not a locale of the node")
+})
+
+# ==== Array-valued attributes =================================================
+
+# A group with translated array attributes: a string array translated in French
+# (CA) and Spanish, and a mixed array with a string, a number and an object
+# with its own translations.
+arr_node <- function(node = zarr::create_zarr()$root) {
+  lan <- zarr_convention_lan$new(node)
+  lan$add_locale("eng", "CA")
+  lan$add_locale("fra", "CA")
+  lan$add_locale("spa")
+  lan$set_attribute("keywords", c("sea surface temperature", "satellite", "Gulf of St. Lawrence"))
+  lan$set_attribute("keywords", c("température de surface de la mer", NA, "golfe du Saint-Laurent"), "FR")
+  lan$set_attribute("keywords/1", "temperatura de la superficie del mar", "ES")
+  lan$set_attribute("notes", list("Provisional data.", 42L, list(text = "Calibrated.")))
+  lan$set_attribute("notes/1", "Données provisoires.", "FR")
+  lan$set_attribute("notes/3/text", "Étalonné.", "FR")
+  lan
+}
+
+kw_en <- c("sea surface temperature", "satellite", "Gulf of St. Lawrence")
+kw_fr <- c("température de surface de la mer", "satellite", "golfe du Saint-Laurent")
+
+test_that("array translations are stored element by element", {
+  ft <- arr_node()$node$attribute("lan:freeText")
+  expect_equal(ft$keywords, list(list(FR = "température de surface de la mer",
+                                      ES = "temperatura de la superficie del mar"),
+                                 NULL,
+                                 list(FR = "golfe du Saint-Laurent")))
+  expect_equal(ft$notes, list(list(FR = "Données provisoires."), NULL, NULL))
+})
+
+test_that("an object in an array has its own translations", {
+  lan <- arr_node()
+  expect_equal(lan$node$attribute("notes/3/lan:freeText"), list(text = list(FR = "Étalonné.")))
+  expect_equal(lan$localise_attribute("notes/3/text", "FR"), "Étalonné.")
+})
+
+test_that("localise_attribute() localises an array element by element", {
+  lan <- arr_node()
+  expect_equal(lan$localise_attribute("keywords", "FR"), kw_fr)
+  expect_equal(lan$localise_attribute("keywords", "ES"),
+               c("temperatura de la superficie del mar", "satellite", "Gulf of St. Lawrence"))
+  expect_equal(lan$localise_attribute("keywords"), kw_en)
+})
+
+test_that("localise_attribute() localises a mixed array only in its strings", {
+  lan <- arr_node()
+  notes <- lan$localise_attribute("notes", "FR")
+  expect_equal(notes[1:2], list("Données provisoires.", 42L))
+  expect_equal(notes[[3]]$text, "Calibrated.")
+})
+
+test_that("localise_attribute() localises a single array element", {
+  lan <- arr_node()
+  expect_equal(lan$localise_attribute("keywords/1", "FR"), "température de surface de la mer")
+  expect_equal(lan$localise_attribute("keywords/2", "FR"), "satellite")
+  expect_equal(lan$localise_attribute("keywords/3", "ES"), "Gulf of St. Lawrence")
+  expect_equal(lan$localise_attribute("notes/2", "FR"), 42L)
+})
+
+test_that("a whole-array translation with NA removes translations in that locale only", {
+  lan <- arr_node()
+  lan$set_attribute("keywords", c(NA, NA, "golfe du Saint-Laurent"), "FR")
+  expect_equal(lan$localise_attribute("keywords", "FR"),
+               c("sea surface temperature", "satellite", "golfe du Saint-Laurent"))
+  expect_equal(lan$localise_attribute("keywords/1", "ES"), "temperatura de la superficie del mar")
+})
+
+test_that("a whole-array translation without any string removes the translations", {
+  lan <- arr_node()
+  lan$set_attribute("notes", list(NULL, NULL, NULL), "FR")
+  expect_null(lan$node$attribute("lan:freeText/notes"))
+  expect_equal(lan$localise_attribute("notes/3/text", "FR"), "Étalonné.")
+})
+
+test_that("set_attribute() validates array translations", {
+  lan <- arr_node()
+  expect_error(lan$set_attribute("keywords", c("a", "b"), "FR"), "same length as the array")
+  expect_error(lan$set_attribute("keywords", list(a = "x", b = "y", c = "z"), "FR"), "same length as the array")
+  expect_error(lan$set_attribute("keywords", c("a", "", NA), "FR"), "single non-empty string")
+  expect_error(lan$set_attribute("notes", list(NULL, "quarante-deux", NULL), "FR"), "Only string elements")
+  expect_error(lan$set_attribute("notes/2", "quarante-deux", "FR"), "Only string elements")
+  expect_error(lan$set_attribute("keywords/2", 1, "FR"), "single non-empty string")
+  expect_equal(lan$localise_attribute("keywords", "FR"), kw_fr)
+})
+
+test_that("set_attribute() refuses translations that do not match the array", {
+  lan <- arr_node()
+  lan$node$set_attribute("keywords", c("a", "b"))
+  expect_error(lan$set_attribute("keywords/1", "x", "FR"), "do not match its elements")
+})
+
+test_that("set_attribute() in the default locale must fit the array translations", {
+  lan <- arr_node()
+  expect_error(lan$set_attribute("keywords", c("a", "b")), "does not fit the translations")
+  expect_error(lan$set_attribute("keywords", c("a", "b", NA)), "does not fit the translations")
+  expect_error(lan$set_attribute("keywords/1", 5), "does not fit the translations")
+  lan$set_attribute("keywords", c("SST", "satellite", "Gulf"))
+  expect_equal(lan$localise_attribute("keywords", "FR"), kw_fr)
+  lan$set_attribute("keywords/2", "orbit")
+  expect_equal(lan$localise_attribute("keywords/2", "FR"), "orbit")
+})
+
+test_that("delete_attribute() deletes the translation of an element in a locale", {
+  lan <- arr_node()
+  lan$delete_attribute("keywords/1", "FR")
+  expect_equal(lan$localise_attribute("keywords/1", "FR"), "sea surface temperature")
+  expect_equal(lan$localise_attribute("keywords/1", "ES"), "temperatura de la superficie del mar")
+  expect_no_error(lan$delete_attribute("keywords/2", "FR"))
+})
+
+test_that("delete_attribute() deletes the translations of all elements in a locale", {
+  lan <- arr_node()
+  lan$delete_attribute("keywords", "FR")
+  expect_equal(lan$localise_attribute("keywords", "FR"), kw_en)
+  expect_equal(lan$node$attribute("lan:freeText/keywords"),
+               list(list(ES = "temperatura de la superficie del mar"), NULL, NULL))
+  lan$delete_attribute("keywords", "ES")
+  expect_null(lan$node$attribute("lan:freeText/keywords"))
+})
+
+test_that("delete_attribute() of an element keeps the other translations aligned", {
+  lan <- arr_node()
+  lan$delete_attribute("keywords/2")
+  expect_equal(lan$node$attribute("keywords"), c("sea surface temperature", "Gulf of St. Lawrence"))
+  expect_equal(lan$localise_attribute("keywords", "FR"),
+               c("température de surface de la mer", "golfe du Saint-Laurent"))
+  lan$delete_attribute("keywords/1")
+  expect_equal(lan$node$attribute("keywords"), I("Gulf of St. Lawrence"))
+  expect_equal(lan$localise_attribute("keywords", "FR"), I("golfe du Saint-Laurent"))
+  lan$delete_attribute("keywords/1")
+  expect_null(lan$node$attribute("lan:freeText/keywords"))
+  expect_no_error(lan$delete_attribute("keywords/5"))
+})
+
+test_that("delete_attribute() of an untranslated array element", {
+  lan <- arr_node()
+  lan$set_attribute("tags", list("sst", "ocean"))
+  lan$delete_attribute("tags/1")
+  expect_equal(lan$node$attribute("tags"), list("ocean"))
+})
+
+test_that("delete_attribute() of an array deletes its translations", {
+  lan <- arr_node()
+  lan$delete_attribute("keywords")
+  expect_null(lan$node$attribute("keywords"))
+  expect_null(lan$node$attribute("lan:freeText/keywords"))
+  expect_equal(lan$localise_attribute("notes/1", "FR"), "Données provisoires.")
+})
+
+test_that("remove_locale() removes translations of array elements", {
+  lan <- arr_node()
+  lan$remove_locale("FR")
+  expect_equal(lan$node$attribute("lan:freeText"),
+               list(keywords = list(list(ES = "temperatura de la superficie del mar"), NULL, NULL)))
+  expect_null(lan$node$attribute("notes/3/lan:freeText"))
+})
+
+test_that("a one-element array is translated as an array", {
+  lan <- arr_node()
+  lan$set_attribute("platform", list("satellite"))
+  lan$set_attribute("platform", "satellite", "FR")
+  expect_equal(lan$node$attribute("lan:freeText/platform"), list(list(FR = "satellite")))
+  lan$set_attribute("platform", list("Aqua"))
+  lan$set_attribute("platform", "Aqua (satellite)", "FR")
+  expect_equal(lan$localise_attribute("platform", "FR"), list("Aqua (satellite)"))
+  lan$set_attribute("sensor", I("MODIS"))
+  lan$set_attribute("sensor", "MODIS (capteur)", "FR")
+  expect_equal(lan$node$attribute("lan:freeText/sensor"), list(list(FR = "MODIS (capteur)")))
+})
+
+test_that("array translations survive writing to and reading from a store", {
+  fn <- tempfile(fileext = ".zarr")
+  on.exit(unlink(fn, recursive = TRUE))
+  z <- zarr::create_zarr(fn)
+  lan <- arr_node(z$root)
+  lan$set_attribute("platform", list("satellite"))
+  lan$set_attribute("platform", "satellite", "FR")
+  z$root$save()
+
+  lan2 <- zarr_convention_lan$new(zarr::open_zarr(fn)$root)
+  expect_equal(lan2$localise_attribute("keywords", "FR"), kw_fr)
+  expect_equal(lan2$localise_attribute("notes", "FR")[1:2], list("Données provisoires.", 42L))
+  # zarr reads an array with one element marked with I()
+  expect_equal(lan2$localise_attribute("platform", "FR"), I("satellite"))
+  expect_equal(lan2$localise_attribute("platform/1", "FR"), "satellite")
+})
+
+test_that("deleting the last element translation removes the array translations", {
+  lan <- arr_node()
+  lan$delete_attribute("notes/1", "FR")
+  expect_null(lan$node$attribute("lan:freeText/notes"))
+})
+
+test_that("paths that cannot be translated", {
+  lan <- arr_node()
+  lan$set_attribute("title", "Sea surface temperature")
+  expect_error(lan$set_attribute("title/1", "x", "FR"), "can be translated")
+  expect_error(lan$set_attribute("keywords/1/x", "x", "FR"), "can be translated")
+  expect_equal(lan$localise_attribute("title/1", "FR"), "Sea surface temperature")
+  expect_no_error(lan$delete_attribute("title/1", "FR"))
+  lan$set_attribute("tags", c("a", "b"))
+  lan$delete_attribute("tags/x")
+  expect_equal(lan$node$attribute("tags"), c("a", "b"))
+})
+
+test_that("an array whose translations do not match is returned as it is", {
+  lan <- arr_node()
+  lan$node$set_attribute("keywords", c("a", "b"))
+  expect_equal(lan$localise_attribute("keywords", "FR"), c("a", "b"))
 })
