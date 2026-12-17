@@ -2,6 +2,8 @@
 # zarr.conventions
 
 <!-- badges: start -->
+[![R-CMD-check](https://github.com/R-CF/zarr.conventions/actions/workflows/R-CMD-check.yaml/badge.svg)](https://github.com/R-CF/zarr.conventions/actions/workflows/R-CMD-check.yaml)
+[![Codecov test coverage](https://codecov.io/gh/R-CF/zarr.conventions/graph/badge.svg)](https://app.codecov.io/gh/R-CF/zarr.conventions)
 <!-- badges: end -->
 
 The `zarr.conventions` package is a collection of Zarr conventions to enrich the description and meaning of Zarr groups and arrays. It builds on the `zarr` package. The Zarr conventions included in this package are those that do not belong to a domain, such as GeoZarr (whose conventions are available through the `geozarr` package), and which tend to have a broader application.
