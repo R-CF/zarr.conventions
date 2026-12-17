@@ -421,8 +421,8 @@ of the session, the time of the claim and a description of the writer:
 
 str(tbl$writer)
 #> List of 3
-#>  $ id   : chr "runnervm5g69j-9759-261f22121b42"
-#>  $ since: chr "2026-12-17T11:12:05Z"
+#>  $ id   : chr "runnervm5g69j-8709-22057ef3e81e"
+#>  $ since: chr "2026-12-17T12:18:43Z"
 #>  $ agent: chr "zarr.conventions 0.0.0.9000, R 4.6.2, runnervm5g69j"
 ```
 
