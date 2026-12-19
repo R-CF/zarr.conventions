@@ -433,9 +433,9 @@ the writer:</p>
 <div class="sourceCode" id="cb20"><pre class="downlit sourceCode r">
 <code class="sourceCode R"><span><span class="fu"><a href="https://rdrr.io/r/utils/str.html" class="external-link">str</a></span><span class="op">(</span><span class="va">tbl</span><span class="op">$</span><span class="va">writer</span><span class="op">)</span></span>
 <span><span class="co">#&gt; List of 3</span></span>
-<span><span class="co">#&gt;  $ id   : chr "runnervm5g69j-8709-22057ef3e81e"</span></span>
-<span><span class="co">#&gt;  $ since: chr "2026-12-17T12:18:43Z"</span></span>
-<span><span class="co">#&gt;  $ agent: chr "zarr.conventions 0.0.0.9000, R 4.6.2, runnervm5g69j"</span></span></code></pre></div>
+<span><span class="co">#&gt;  $ id   : chr "ip-10-0-130-180-7757-1e4dc1deaf9"</span></span>
+<span><span class="co">#&gt;  $ since: chr "2026-12-19T13:53:23Z"</span></span>
+<span><span class="co">#&gt;  $ agent: chr "zarr.conventions 0.0.0.9000, R 4.6.2, ip-10-0-130-180"</span></span></code></pre></div>
 <p>The claim remains in place, while the session keeps changing the
 table, until it is released with <code>release()</code>, or the instance
 of <code>zarr_table</code> is garbage-collected or the R session ends.

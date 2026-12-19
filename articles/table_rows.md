@@ -421,9 +421,9 @@ of the session, the time of the claim and a description of the writer:
 
 str(tbl$writer)
 #> List of 3
-#>  $ id   : chr "runnervm5g69j-8709-22057ef3e81e"
-#>  $ since: chr "2026-12-17T12:18:43Z"
-#>  $ agent: chr "zarr.conventions 0.0.0.9000, R 4.6.2, runnervm5g69j"
+#>  $ id   : chr "ip-10-0-130-180-7757-1e4dc1deaf9"
+#>  $ since: chr "2026-12-19T13:53:23Z"
+#>  $ agent: chr "zarr.conventions 0.0.0.9000, R 4.6.2, ip-10-0-130-180"
 ```
 
 The claim remains in place, while the session keeps changing the table,

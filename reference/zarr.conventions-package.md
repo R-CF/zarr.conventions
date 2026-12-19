@@ -15,6 +15,8 @@ Useful links:
 
 - <https://github.com/R-CF/zarr.conventions>
 
+- <https://r-cf.github.io/zarr.conventions/>
+
 - Report bugs at <https://github.com/R-CF/zarr.conventions/issues>
 
 ## Author
