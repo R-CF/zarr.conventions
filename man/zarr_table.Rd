@@ -12,8 +12,8 @@ it, in a small sub-group of arrays. In particular, the following convention
 is implemented here:
 
 \if{html}{\out{<div class="sourceCode r">}}\preformatted{\{
-  "schema_url": "https://raw.githubusercontent.com/R-CF/zarr_convention_table/main/schema.json",
-  "spec_url": "https://github.com/R-CF/zarr_convention_table/blob/main/README.md",
+  "schema_url": "https://raw.githubusercontent.com/R-CF/zarr_convention_table/refs/tags/v1.0.0/schema.json",
+  "spec_url": "https://github.com/R-CF/zarr_convention_table/blob/v1.0.0/README.md",
   "uuid": "d517ea5f-92bb-4df1-8bbf-db736286a307",
   "name": "table",
   "description": "Tabular data as a group of row-aligned column arrays"
@@ -30,7 +30,7 @@ Columns are read as R objects, decoded according to the encoding of the
 column:
 \itemize{
 \item A plain column is read as a vector, or as a matrix or array for a column
-with a fixed number of values per row. Values equal to the \code{missing_value}
+with a fixed number of values per row. Values equal to the \code{table:missing_value}
 of the column are \code{NA}; no other value is treated as missing.
 \item A categorical column, with an inline list of categories or as a
 sub-group, is read as a \code{factor}, or an \code{ordered} factor when the
@@ -423,7 +423,7 @@ first. When all geometries are empty, \code{axes} must be given.
 \item A matrix with \code{axes} given, or with \code{encoding} "point", is a point
 geometry column.
 \item Any other vector, matrix or array is a plain column. Numeric columns,
-and columns with inline categories, are given a \code{missing_value}, so
+and columns with inline categories, are given a \code{table:missing_value}, so
 that missing values (\code{NA}) can be stored, also in rows added later:
 \code{NaN} for floating point data, the default fill value of the data type
 for integer data, and -1 for the codes of categories. A logical or
@@ -552,7 +552,7 @@ list columns, is suitable. All columns are validated before any data is
 written. Values for categorical columns may be factors or character
 data; values that are not yet categories of the column are added as new
 categories, unless the categories are ordered. \code{NA} can be appended to
-columns that have a \code{missing_value}, or that are nullable.
+columns that have a \code{table:missing_value}, or that are nullable.
 
 The arrays of the table grow for each call, so appending many rows at
 once is much more efficient than appending rows one at a time.

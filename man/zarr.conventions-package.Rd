@@ -12,6 +12,7 @@ Implementations of generic 'Zarr' conventions, i.e. conventions that are not spe
 Useful links:
 \itemize{
   \item \url{https://github.com/R-CF/zarr.conventions}
+  \item \url{https://r-cf.github.io/zarr.conventions/}
   \item Report bugs at \url{https://github.com/R-CF/zarr.conventions/issues}
 }
 
